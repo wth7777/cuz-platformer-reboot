@@ -80,22 +80,21 @@
 </div>
 <div id="loading"><div class="spinner"></div><div id="load-text" style="font-family:'Courier New';letter-spacing:2px;text-transform:uppercase;font-size:13px;color:#b0b0ff;">Loading Three.js...</div></div>
 <script>
-window.addEventListener('error', function(e) {
+function showErr(msg) {
   var el = document.getElementById('loading');
-  var msg = (e && e.message) ? String(e.message) : 'Unknown error';
-  if (el) el.innerHTML = '<div id="err-box">JS ERROR: ' + msg + '</div>';
-  console.error('CONTOUR-WORLD ERROR:', e);
+  if (el) el.textContent = 'JS ERROR: ' + String(msg);
+  console.error('CONTOUR-WORLD ERROR:', msg);
+}
+window.addEventListener('error', function(e) {
+  showErr(e && e.message ? String(e.message) : 'Unknown error');
 });
 window.addEventListener('unhandledrejection', function(e) {
-  var el = document.getElementById('loading');
-  var msg = (e && e.reason) ? String(e.reason) : 'Unknown promise rejection';
-  if (el) el.innerHTML = '<div id="err-box">PROMISE ERROR: ' + msg + '</div>';
-  console.error('CONTOUR-WORLD PROMISE:', e);
+  showErr(e && e.reason ? String(e.reason) : 'Unknown promise rejection');
 });
 if (typeof THREE === 'undefined') {
-  var el = document.getElementById('loading');
-  if (el) el.innerHTML = '<div id="err-box">ERROR: Three.js failed to load from CDN</div>';
-  console.error('Three.js not found');
+  showErr('Three.js failed to load from CDN');
+} else {
+  console.log('Three.js version:', THREE.REVISION);
 } else {
   console.log('Three.js version:', THREE.REVISION);
 }
