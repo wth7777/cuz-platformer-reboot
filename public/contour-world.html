@@ -80,24 +80,30 @@
 </div>
 <div id="loading"><div class="spinner"></div><div id="load-text" style="font-family:'Courier New';letter-spacing:2px;text-transform:uppercase;font-size:13px;color:#b0b0ff;">Loading Three.js...</div></div>
 <script>
+// ============================================================================
+// SIMPLE ERROR HANDLER — use textContent, not innerHTML
+// ============================================================================
 function showErr(msg) {
   var el = document.getElementById('loading');
   if (el) el.textContent = 'JS ERROR: ' + String(msg);
   console.error('CONTOUR-WORLD ERROR:', msg);
 }
-window.addEventListener('error', function(e) {
-  showErr(e && e.message ? String(e.message) : 'Unknown error');
-});
-window.addEventListener('unhandledrejection', function(e) {
-  showErr(e && e.reason ? String(e.reason) : 'Unknown promise rejection');
-});
+window.onerror = function(msg, url, line, col) {
+  showErr(msg + ' at ' + (url||'') + ':' + line + ':' + col);
+  return true;
+};
+window.onunhandledrejection = function(e) {
+  showErr('Promise rejected: ' + String(e && e.reason));
+  return true;
+};
 if (typeof THREE === 'undefined') {
   showErr('Three.js failed to load from CDN');
 } else {
   console.log('Three.js version:', THREE.REVISION);
-} else {
-  console.log('Three.js version:', THREE.REVISION);
 }
+// ============================================================================
+// SIMPLEX NOISE
+// ============================================================================
 function SimplexNoise(seed) {
   this.p = new Uint8Array(512);
   this.perm = new Uint8Array(512);
@@ -144,6 +150,9 @@ SimplexNoise.prototype.noise2D = function(xin, yin) {
   n2 = t2 < 0 ? 0 : (t2 *= t2, t2 * t2 * this.dot(this.grad3[gi2], x2, y2));
   return 70 * (n0 + n1 + n2);
 };
+// ============================================================================
+// TEXTURES
+// ============================================================================
 function createCanvasTexture(w, h, drawFn) {
   var c = document.createElement('canvas'); c.width = w; c.height = h;
   var ctx = c.getContext('2d'); drawFn(ctx, w, h);
@@ -164,6 +173,9 @@ function createNoiseTexture(w, h, noise, scale, off) {
     ctx.putImageData(img, 0, 0);
   });
 }
+// ============================================================================
+// BIOMES
+// ============================================================================
 var BIOMES = {
   meadow:  { name: 'Alpine Meadow',  color: '#8ec06c', altitude: [0, 0.3], contourColor: '#5a8a3e',  lineSpacing: 1.0, structureDensity: 1.2, structureHeight: 0.6, grassColor: '#a8d06c', rockColor: '#8a8a7a' },
   crystal: { name: 'Crystal Wastes', color: '#a8c8e8', altitude: [0.2, 0.5], contourColor: '#6a8ac0',  lineSpacing: 0.7, structureDensity: 0.9, structureHeight: 1.2, grassColor: '#c8d8f0', rockColor: '#a0a8c8' },
@@ -174,6 +186,9 @@ var BIOMES = {
 };
 var BIOME_KEYS = Object.keys(BIOMES);
 var currentBiome = 'meadow';
+// ============================================================================
+// WORLD
+// ============================================================================
 function ContourWorld() {
   this.noise = null;
   this.scene = null;
@@ -456,6 +471,9 @@ ContourWorld.prototype.updateCamera = function() {
 ContourWorld.prototype.render = function() {
   this.renderer.render(this.scene, this.camera);
 };
+// ============================================================================
+// CAMERA CONTROLS
+// ============================================================================
 function CameraController(camera, domElement) {
   this.camera = camera;
   this.dom = domElement;
@@ -517,93 +535,100 @@ CameraController.prototype.setTarget = function(x, y, z) {
   this.target.set(x, y, z);
   this.update();
 };
-var canvas = document.getElementById('canvas');
-var world = new ContourWorld();
-world.init(canvas);
-var camCtrl = new CameraController(world.camera, canvas);
-world.onResize();
-var biomeContainer = document.getElementById('biomeChips');
-function renderBiomeChips() {
-  biomeContainer.innerHTML = '';
-  for (var bi = 0; bi < BIOME_KEYS.length; bi++) {
-    var key = BIOME_KEYS[bi];
-    var chip = document.createElement('div');
-    chip.className = 'biome-chip' + (key === currentBiome ? ' active' : '');
-    chip.textContent = BIOMES[key].name;
-    (function(k) {
-      chip.onclick = function() { currentBiome = k; renderBiomeChips(); world.generate(); };
-    })(key);
-    biomeContainer.appendChild(chip);
+// ============================================================================
+// MAIN — wrapped in try/catch
+// ============================================================================
+try {
+  var canvas = document.getElementById('canvas');
+  var world = new ContourWorld();
+  world.init(canvas);
+  var camCtrl = new CameraController(world.camera, canvas);
+  world.onResize();
+  var biomeContainer = document.getElementById('biomeChips');
+  function renderBiomeChips() {
+    biomeContainer.innerHTML = '';
+    for (var bi = 0; bi < BIOME_KEYS.length; bi++) {
+      var key = BIOME_KEYS[bi];
+      var chip = document.createElement('div');
+      chip.className = 'biome-chip' + (key === currentBiome ? ' active' : '');
+      chip.textContent = BIOMES[key].name;
+      (function(k) {
+        chip.onclick = function() { currentBiome = k; renderBiomeChips(); world.generate(); };
+      })(key);
+      biomeContainer.appendChild(chip);
+    }
   }
-}
-renderBiomeChips();
-document.getElementById('regenerateBtn').addEventListener('click', function() {
-  world.setSeed(document.getElementById('seedInput').value || 'random');
-  world.generate();
-});
-var paramTimer = null;
-function setupParam(id) {
-  document.getElementById(id).addEventListener('input', function() {
-    if (paramTimer) clearTimeout(paramTimer);
-    paramTimer = setTimeout(function() {
-      world.setSeed(document.getElementById('seedInput').value || 'random');
-      world.generate();
-    }, 250);
+  renderBiomeChips();
+  document.getElementById('regenerateBtn').addEventListener('click', function() {
+    world.setSeed(document.getElementById('seedInput').value || 'random');
+    world.generate();
   });
+  var paramTimer = null;
+  function setupParam(id) {
+    document.getElementById(id).addEventListener('input', function() {
+      if (paramTimer) clearTimeout(paramTimer);
+      paramTimer = setTimeout(function() {
+        world.setSeed(document.getElementById('seedInput').value || 'random');
+        world.generate();
+      }, 250);
+    });
+  }
+  setupParam('scaleInput');
+  setupParam('elevationInput');
+  setupParam('intervalInput');
+  setupParam('densityInput');
+  setupParam('heightInput');
+  document.getElementById('tiltInput').addEventListener('input', function(e) {
+    world.updateCamera();
+  });
+  document.getElementById('uiToggle').addEventListener('click', function() {
+    document.getElementById('ui').classList.toggle('collapsed');
+  });
+  var keys = { w: false, a: false, s: false, d: false };
+  window.addEventListener('keydown', function(e) {
+    var k = e.key.toLowerCase();
+    if (k in keys) { keys[k] = true; e.preventDefault(); }
+    if (e.code === 'Space') { world.moveToPoint(0, 0); }
+  });
+  window.addEventListener('keyup', function(e) {
+    var k = e.key.toLowerCase();
+    if (k in keys) keys[k] = false;
+  });
+  var raycaster = new THREE.Raycaster();
+  canvas.addEventListener('click', function(e) {
+    var rect = canvas.getBoundingClientRect();
+    var x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    var y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(x, y, world.camera);
+    var plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    var target = new THREE.Vector3();
+    raycaster.ray.intersectPlane(plane, target);
+    if (target) world.moveToPoint(target.x, target.z);
+  });
+  var lastTime = performance.now();
+  function moveLoop() {
+    var now = performance.now();
+    var dt = (now - lastTime) / 1000;
+    lastTime = now;
+    var move = world.moveSpeed * dt;
+    if (keys.w) world.movePlayer(0, -move);
+    if (keys.s) world.movePlayer(0, move);
+    if (keys.a) world.movePlayer(-move, 0);
+    if (keys.d) world.movePlayer(move, 0);
+    requestAnimationFrame(moveLoop);
+  }
+  moveLoop();
+  world.setSeed(document.getElementById('seedInput').value);
+  world.generate();
+  document.getElementById('loading').style.display = 'none';
+  function animate() {
+    requestAnimationFrame(animate);
+    world.render();
+  }
+  animate();
+} catch(e) {
+  showErr(String(e));
 }
-setupParam('scaleInput');
-setupParam('elevationInput');
-setupParam('intervalInput');
-setupParam('densityInput');
-setupParam('heightInput');
-document.getElementById('tiltInput').addEventListener('input', function(e) {
-  world.updateCamera();
-});
-document.getElementById('uiToggle').addEventListener('click', function() {
-  document.getElementById('ui').classList.toggle('collapsed');
-});
-var keys = { w: false, a: false, s: false, d: false };
-window.addEventListener('keydown', function(e) {
-  var k = e.key.toLowerCase();
-  if (k in keys) { keys[k] = true; e.preventDefault(); }
-  if (e.code === 'Space') { world.moveToPoint(0, 0); }
-});
-window.addEventListener('keyup', function(e) {
-  var k = e.key.toLowerCase();
-  if (k in keys) keys[k] = false;
-});
-var raycaster = new THREE.Raycaster();
-canvas.addEventListener('click', function(e) {
-  var rect = canvas.getBoundingClientRect();
-  var x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-  var y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-  raycaster.setFromCamera(x, y, world.camera);
-  var plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  var target = new THREE.Vector3();
-  raycaster.ray.intersectPlane(plane, target);
-  if (target) world.moveToPoint(target.x, target.z);
-});
-var lastTime = performance.now();
-function moveLoop() {
-  var now = performance.now();
-  var dt = (now - lastTime) / 1000;
-  lastTime = now;
-  var move = world.moveSpeed * dt;
-  if (keys.w) world.movePlayer(0, -move);
-  if (keys.s) world.movePlayer(0, move);
-  if (keys.a) world.movePlayer(-move, 0);
-  if (keys.d) world.movePlayer(move, 0);
-  requestAnimationFrame(moveLoop);
-}
-moveLoop();
-world.setSeed(document.getElementById('seedInput').value);
-world.generate();
-document.getElementById('loading').style.display = 'none';
-function animate() {
-  requestAnimationFrame(animate);
-  world.render();
-}
-animate();
 </script>
 </body>
 </html>
