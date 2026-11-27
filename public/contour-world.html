@@ -3,56 +3,42 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CONTOUR-WORLD — Procedural Topo 3D Generator</title>
+<title>CONTOUR-WORLD — Procedural Topo 3D</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { background: #0d0d15; color: #e0e0e0; font-family: 'Courier New', monospace; overflow: hidden; }
+  body { background: #0a0a12; color: #e0e0e0; font-family: 'Courier New', monospace; overflow: hidden; }
   #canvas { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; display: block; }
-  /* UI — compact, top-right, semi-transparent so world shows through */
-  #ui { position: fixed; top: 12px; right: 12px; z-index: 100; background: rgba(10, 10, 18, 0.85); padding: 14px; border-radius: 10px; border: 1px solid #3a3a5c; box-shadow: 0 8px 32px rgba(0,0,0,0.7); max-width: 280px; backdrop-filter: blur(4px); }
-  #ui.collapsed { padding: 8px; max-width: 140px; }
+  #ui { position: fixed; top: 12px; right: 12px; z-index: 100; background: rgba(8, 8, 16, 0.88); padding: 14px; border-radius: 10px; border: 1px solid #3a3a5c; box-shadow: 0 10px 40px rgba(0,0,0,0.8); max-width: 280px; backdrop-filter: blur(6px); }
+  #ui.collapsed { padding: 8px; max-width: 130px; }
   #ui.collapsed .section { display: none; }
   #ui.collapsed .section-title { display: none; }
-  h1 { font-size: 15px; letter-spacing: 2px; text-transform: uppercase; color: #a8a8ff; margin-bottom: 12px; border-bottom: 1px solid #3a3a5c; padding-bottom: 6px; }
-  .toggle { font-size: 10px; color: #888; cursor: pointer; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
-  .toggle:hover { color: #a8a8ff; }
-  .section { margin-top: 12px; }
-  .section-title { font-size: 10px; color: #888; text-transform: uppercase; letter-spacing: 1px; margin: 10px 0 6px 0; }
-  label { display: block; font-size: 11px; margin: 7px 0 3px 0; color: #c0c0d0; }
+  h1 { font-size: 14px; letter-spacing: 2px; text-transform: uppercase; color: #b0b0ff; margin-bottom: 10px; border-bottom: 1px solid #3a3a5c; padding-bottom: 6px; }
+  .toggle { font-size: 9px; color: #888; cursor: pointer; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px; }
+  .toggle:hover { color: #b0b0ff; }
+  .section { margin-top: 10px; }
+  .section-title { font-size: 9px; color: #777; text-transform: uppercase; letter-spacing: 1px; margin: 9px 0 5px 0; }
+  label { display: block; font-size: 10px; margin: 6px 0 3px 0; color: #c0c0d0; }
   input[type=range] { width: 100%; cursor: pointer; accent-color: #6a6af0; }
-  input[type=text] { width: 100%; background: #1a1a2e; border: 1px solid #3a3a5c; color: #e0e0e0; padding: 5px; border-radius: 4px; font-family: inherit; font-size: 11px; }
-  button { width: 100%; padding: 8px; background: linear-gradient(135deg, #4a4a8c, #6a6af0); border: none; color: white; border-radius: 5px; font-family: inherit; font-size: 12px; font-weight: bold; cursor: pointer; margin-top: 8px; text-transform: uppercase; letter-spacing: 1px; }
+  input[type=text] { width: 100%; background: #161626; border: 1px solid #3a3a5c; color: #e0e0e0; padding: 4px; border-radius: 4px; font-family: inherit; font-size: 10px; }
+  button { width: 100%; padding: 7px; background: linear-gradient(135deg, #4a4a8c, #6a6af0); border: none; color: white; border-radius: 5px; font-family: inherit; font-size: 11px; font-weight: bold; cursor: pointer; margin-top: 7px; text-transform: uppercase; letter-spacing: 1px; }
   button:hover { background: linear-gradient(135deg, #5a5a9c, #7a7aff); }
   button:active { transform: scale(0.98); }
-  .biome-chip { display: inline-block; padding: 3px 7px; background: #1a1a2e; border: 1px solid #3a3a5c; color: #a0a0c0; font-size: 9px; border-radius: 4px; margin: 2px 3px 2px 0; cursor: pointer; }
+  .biome-chip { display: inline-block; padding: 2px 6px; background: #161626; border: 1px solid #3a3a5c; color: #a0a0c0; font-size: 8px; border-radius: 3px; margin: 1px 2px 1px 0; cursor: pointer; }
   .biome-chip.active { background: #4a4a8c; border-color: #6a6af0; color: white; }
-  /* Player coords HUD — bottom left, minimal */
-  #coords { position: fixed; bottom: 16px; left: 16px; z-index: 100; background: rgba(10, 10, 18, 0.8); padding: 6px 10px; border-radius: 6px; border: 1px solid #3a3a5c; font-size: 12px; color: #a8a8ff; backdrop-filter: blur(4px); display: none; }
-  #coords.visible { display: block; }
-  /* Controls hint — bottom right, minimal */
-  #controls-hint { position: fixed; bottom: 12px; right: 12px; z-index: 100; font-size: 10px; color: #666; max-width: 220px; line-height: 1.5; text-align: right; }
-  #controls-hint kbd { background: #2a2a4a; padding: 1px 5px; border-radius: 3px; border: 1px solid #3a3a5c; font-family: inherit; }
-  #loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 200; text-align: center; color: #a8a8ff; font-family: inherit; font-size: 14px; letter-spacing: 2px; text-transform: uppercase; }
-  .spinner { width: 40px; height: 40px; border: 3px solid #2a2a4a; border-top: 3px solid #6a6af0; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 16px auto; }
+  #coords { position: fixed; bottom: 14px; left: 14px; z-index: 100; background: rgba(8, 8, 16, 0.85); padding: 5px 9px; border-radius: 5px; border: 1px solid #3a3a5c; font-size: 11px; color: #b0b0ff; backdrop-filter: blur(4px); }
+  #controls-hint { position: fixed; bottom: 10px; right: 10px; z-index: 100; font-size: 9px; color: #666; max-width: 200px; line-height: 1.4; text-align: right; }
+  #controls-hint kbd { background: #24243a; padding: 0 4px; border-radius: 2px; border: 1px solid #3a3a5c; font-family: inherit; }
+  #loading { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 200; background: #0a0a12; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .spinner { width: 44px; height: 44px; border: 3px solid #24243a; border-top: 3px solid #6a6af0; border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 12px; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  /* Player cursor — screen center */
-  #player-dot { position: fixed; top: 50%; left: 50%; width: 10px; height: 10px; background: #ffd700; border: 2px solid #000; border-radius: 50%; z-index: 50; pointer-events: none; box-shadow: 0 0 10px #ffd700; transform: translate(-50%, -50%); }
+  #player-dot { position: fixed; top: 50%; left: 50%; width: 9px; height: 9px; background: #ffd700; border: 2px solid #000; border-radius: 50%; z-index: 40; pointer-events: none; box-shadow: 0 0 12px #ffd700; transform: translate(-50%, -50%); }
 </style>
-<script type="importmap">
-  {
-    "imports": {
-      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-    }
-  }
-</script>
+<script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
 </head>
 <body>
 <canvas id="canvas"></canvas>
-
 <div id="player-dot"></div>
-<div id="coords">X: 0, Z: 0</div>
-
+<div id="coords">X: 0  Z: 0</div>
 <div id="ui">
   <div class="toggle" id="uiToggle">▾ CONTROLS</div>
   <h1>CONTOUR-WORLD</h1>
@@ -60,7 +46,7 @@
     <div class="section-title">WORLD</div>
     <label>Seed</label>
     <input type="text" id="seedInput" value="contour-7">
-    <button id="regenerateBtn">REGENERATE WORLD</button>
+    <button id="regenerateBtn">REGENERATE</button>
     <label>Scale</label>
     <input type="range" id="scaleInput" min="0.5" max="4" step="0.1" value="1.5">
     <label>Elevation</label>
@@ -84,20 +70,28 @@
     <input type="range" id="tiltInput" min="30" max="80" step="5" value="45">
   </div>
 </div>
-
 <div id="controls-hint">
   <kbd>WASD</kbd> Move &nbsp;
-  <kbd>Click</kbd> Move to point &nbsp;
-  <kbd>Left Drag</kbd> Rotate &nbsp;
-  <kbd>Right Drag</kbd> Pan &nbsp;
+  <kbd>Click</kbd> Move &nbsp;
+  <kbd>Drag</kbd> Rotate/Pan &nbsp;
   <kbd>Scroll</kbd> Zoom &nbsp;
-  <kbd>Space</kbd> Reset
+  <kbd>Space</kbd> Home
 </div>
-
-<div id="loading"><div class="spinner"></div><div>Generating world...</div></div>
-
-<script type="module">
-import * as THREE from 'three';
+<div id="loading"><div class="spinner"></div><div style="font-family:'Courier New';letter-spacing:2px;text-transform:uppercase;font-size:13px;color:#b0b0ff;">Generating world...</div></div>
+<script>
+// ============================================================================
+// ERROR HANDLING — show errors on screen instead of stuck spinner
+// ============================================================================
+window.addEventListener('error', (e) => {
+  const el = document.getElementById('loading');
+  if (el) el.innerHTML = '<div style="color:#ff6b6b;font-family:Courier New;font-size:11px;padding:20px;text-align:center;">JS Error: ' + (e.message || 'Unknown') + '</div>';
+  console.error(e);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const el = document.getElementById('loading');
+  if (el) el.innerHTML = '<div style="color:#ff6b6b;font-family:Courier New;font-size:11px;padding:20px;text-align:center;">Promise Error: ' + String(e.reason) + '</div>';
+  console.error(e);
+});
 
 // ============================================================================
 // SIMPLEX NOISE (self-contained)
@@ -209,27 +203,22 @@ class ContourWorld {
     this.group = null;
     this.player = new THREE.Vector3(0, 0, 0);
     this.tileSize = 5;
-    this.gridSize = 10; // 10x10 tiles = larger world
+    this.gridSize = 10;
     this.waterLevel = -0.2;
     this.moveSpeed = 0.25;
   }
-
   init(canvas) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setClearColor(0x0d0d15, 1);
-
+    this.renderer.setClearColor(0x0a0a12, 1);
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0x0d0d15, 0.018);
-
-    // Orthographic camera — semi top-down
+    this.scene.fog = new THREE.FogExp2(0x0a0a12, 0.018);
     const aspect = window.innerWidth / window.innerHeight;
     const d = 26;
     this.camera = new THREE.OrthographicCamera(-d * aspect, d * aspect, d, -d, 0.1, 300);
     this.camera.position.set(26, 26, 26);
     this.camera.lookAt(0, 0, 0);
-
     const amb = new THREE.AmbientLight(0xffffff, 0.5);
     this.scene.add(amb);
     const dir = new THREE.DirectionalLight(0xffffff, 0.9);
@@ -237,7 +226,6 @@ class ContourWorld {
     dir.castShadow = true;
     dir.shadow.mapSize.set(1024, 1024);
     this.scene.add(dir);
-
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(400, 400),
       new THREE.MeshStandardMaterial({ color: 0x080812, roughness: 1 })
@@ -245,17 +233,13 @@ class ContourWorld {
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.scene.add(ground);
-
     const grid = new THREE.GridHelper(400, 80, 0x1a1a2e, 0x0a0a12);
     grid.position.y = 0.01;
     this.scene.add(grid);
-
     this.group = new THREE.Group();
     this.scene.add(this.group);
-
     window.addEventListener('resize', () => this.onResize());
   }
-
   onResize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setSize(w, h);
@@ -267,9 +251,7 @@ class ContourWorld {
     this.camera.bottom = -d;
     this.camera.updateProjectionMatrix();
   }
-
   setSeed(seed) { this.noise = new SimplexNoise(seed); }
-
   generate() {
     while (this.group.children.length > 0) {
       const obj = this.group.children[0];
@@ -280,7 +262,6 @@ class ContourWorld {
       }
       this.group.remove(obj);
     }
-
     const biome = BIOMES[currentBiome];
     const scale = parseFloat(document.getElementById('scaleInput').value);
     const elev = parseFloat(document.getElementById('elevationInput').value);
@@ -288,14 +269,12 @@ class ContourWorld {
     const density = parseFloat(document.getElementById('densityInput').value);
     const height = parseFloat(document.getElementById('heightInput').value);
     const tilt = parseFloat(document.getElementById('tiltInput').value);
-
     const half = this.gridSize / 2;
     for (let gx = -half; gx < half; gx++) {
       for (let gz = -half; gz < half; gz++) {
         this.generateTile(gx, gz, biome, scale, elev, interval);
       }
     }
-
     for (let i = 0; i < 50 * density; i++) {
       const x = (Math.random() - 0.5) * this.gridSize * this.tileSize;
       const z = (Math.random() - 0.5) * this.gridSize * this.tileSize;
@@ -304,8 +283,6 @@ class ContourWorld {
         this.generateStructure(x, z, h, biome, height);
       }
     }
-
-    // Camera follows player
     const rad = (tilt * Math.PI) / 180;
     const dist = 32;
     this.camera.position.set(
@@ -314,10 +291,8 @@ class ContourWorld {
       this.player.z + Math.cos(rad) * dist * 0.4
     );
     this.camera.lookAt(this.player.x, 0, this.player.z);
-
     this.updatePlayerDot();
   }
-
   updatePlayerDot() {
     const el = document.getElementById('player-dot');
     const vector = this.player.clone().project(this.camera);
@@ -329,9 +304,8 @@ class ContourWorld {
     el.style.top = `${y}px`;
     el.style.display = vector.z < 1 ? 'block' : 'none';
     const coords = document.getElementById('coords');
-    coords.textContent = `X: ${Math.round(this.player.x)}, Z: ${Math.round(this.player.z)}`;
+    coords.textContent = `X: ${Math.round(this.player.x)},  Z: ${Math.round(this.player.z)}`;
   }
-
   getHeightAt(x, z, biome, scale, elev) {
     const n1 = this.noise.noise2D(x * scale * 0.5, z * scale * 0.5);
     const n2 = this.noise.noise2D(x * scale * 2, z * scale * 2) * 0.5;
@@ -340,20 +314,17 @@ class ContourWorld {
     h = (h + 1) / 2;
     return h * elev;
   }
-
   generateTile(gx, gz, biome, scale, elev, interval) {
     const cx = gx * this.tileSize;
     const cz = gz * this.tileSize;
     const tileGroup = new THREE.Group();
     const baseH = this.getHeightAt(cx, cz, biome, scale, elev);
-
     let bioKey = currentBiome;
     for (const key of BIOME_KEYS) {
       const b = BIOMES[key];
       if (baseH >= b.altitude[0] && baseH < b.altitude[1]) { bioKey = key; break; }
     }
     const bio = BIOMES[bioKey];
-
     const levels = Math.floor((baseH + 0.5) / interval);
     for (let l = 0; l <= levels; l++) {
       const levelH = l * interval;
@@ -374,7 +345,6 @@ class ContourWorld {
       const tube = new THREE.Mesh(tubeGeo, tubeMat);
       tube.castShadow = true; tube.receiveShadow = true;
       tileGroup.add(tube);
-
       const capShape = new THREE.Shape();
       for (let s = 0; s <= segments; s++) {
         const angle = (s / segments) * Math.PI * 2;
@@ -391,7 +361,6 @@ class ContourWorld {
       cap.receiveShadow = true;
       tileGroup.add(cap);
     }
-
     const base = new THREE.Mesh(
       new THREE.PlaneGeometry(this.tileSize * 0.9, this.tileSize * 0.9),
       new THREE.MeshStandardMaterial({ color: 0x12121a, roughness: 1 })
@@ -402,11 +371,9 @@ class ContourWorld {
     tileGroup.add(base);
     this.group.add(tileGroup);
   }
-
   generateStructure(x, z, baseH, biome, heightMult) {
     const type = Math.random();
     const group = new THREE.Group();
-
     if (type < 0.4) {
       const trunkH = 0.6 + Math.random() * 0.8 * heightMult;
       const trunk = new THREE.Mesh(
@@ -467,8 +434,6 @@ class ContourWorld {
     }
     this.group.add(group);
   }
-
-  // Move player by delta
   movePlayer(dx, dz) {
     this.player.x += dx;
     this.player.z += dz;
@@ -483,7 +448,6 @@ class ContourWorld {
     this.updateCamera();
     this.updatePlayerDot();
   }
-
   moveToPoint(x, z) {
     this.player.x = x;
     this.player.z = z;
@@ -495,7 +459,6 @@ class ContourWorld {
     this.updateCamera();
     this.updatePlayerDot();
   }
-
   updateCamera() {
     const tilt = parseFloat(document.getElementById('tiltInput').value);
     const rad = (tilt * Math.PI) / 180;
@@ -507,14 +470,12 @@ class ContourWorld {
     );
     this.camera.lookAt(this.player.x, this.player.y, this.player.z);
   }
-
   render() {
     this.renderer.render(this.scene, this.camera);
   }
 }
-
 // ============================================================================
-// CAMERA CONTROLS (orbit + pan + zoom around player)
+// CAMERA CONTROLS
 // ============================================================================
 class CameraController {
   constructor(camera, domElement) {
@@ -578,7 +539,6 @@ class CameraController {
     this.update();
   }
 }
-
 // ============================================================================
 // MAIN
 // ============================================================================
@@ -587,7 +547,6 @@ const world = new ContourWorld();
 world.init(canvas);
 const camCtrl = new CameraController(world.camera, canvas);
 world.onResize();
-
 const biomeContainer = document.getElementById('biomeChips');
 function renderBiomeChips() {
   biomeContainer.innerHTML = '';
@@ -600,12 +559,10 @@ function renderBiomeChips() {
   }
 }
 renderBiomeChips();
-
 document.getElementById('regenerateBtn').addEventListener('click', () => {
   world.setSeed(document.getElementById('seedInput').value || 'random');
   world.generate();
 });
-
 let paramTimer = null;
 function setupParam(id) {
   document.getElementById(id).addEventListener('input', () => {
@@ -621,31 +578,22 @@ setupParam('elevationInput');
 setupParam('intervalInput');
 setupParam('densityInput');
 setupParam('heightInput');
-
 document.getElementById('tiltInput').addEventListener('input', (e) => {
   world.updateCamera();
 });
-
-// UI toggle
 document.getElementById('uiToggle').addEventListener('click', () => {
   document.getElementById('ui').classList.toggle('collapsed');
 });
-
-// WASD movement
 const keys = { w: false, a: false, s: false, d: false };
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k in keys) { keys[k] = true; e.preventDefault(); }
-  if (e.code === 'Space') {
-    world.moveToPoint(0, 0);
-  }
+  if (e.code === 'Space') { world.moveToPoint(0, 0); }
 });
 window.addEventListener('keyup', (e) => {
   const k = e.key.toLowerCase();
   if (k in keys) keys[k] = false;
 });
-
-// Click to move (raycast)
 const raycaster = new THREE.Raycaster();
 canvas.addEventListener('click', (e) => {
   const rect = canvas.getBoundingClientRect();
@@ -657,8 +605,6 @@ canvas.addEventListener('click', (e) => {
   raycaster.ray.intersectPlane(plane, target);
   if (target) world.moveToPoint(target.x, target.z);
 });
-
-// Continuous movement loop
 let lastTime = performance.now();
 function moveLoop() {
   const now = performance.now();
@@ -672,14 +618,9 @@ function moveLoop() {
   requestAnimationFrame(moveLoop);
 }
 moveLoop();
-
-// Initial
 world.setSeed(document.getElementById('seedInput').value);
 world.generate();
-
 document.getElementById('loading').style.display = 'none';
-
-// Render continuously
 function animate() {
   requestAnimationFrame(animate);
   world.render();
