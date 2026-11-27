@@ -32,6 +32,7 @@
   .spinner { width: 44px; height: 44px; border: 3px solid #24243a; border-top: 3px solid #6a6af0; border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 12px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   #player-dot { position: fixed; top: 50%; left: 50%; width: 9px; height: 9px; background: #ffd700; border: 2px solid #000; border-radius: 50%; z-index: 40; pointer-events: none; box-shadow: 0 0 12px #ffd700; transform: translate(-50%, -50%); }
+  #err-box { color:#ff6b6b;font-family:Courier New;font-size:11px;padding:24px;text-align:center;background:#1a0a0a;border:1px solid #ff6b6b;border-radius:8px;max-width:90vw;word-wrap:break-word;line-height:1.4;}
 </style>
 <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
 </head>
@@ -77,497 +78,475 @@
   <kbd>Scroll</kbd> Zoom &nbsp;
   <kbd>Space</kbd> Home
 </div>
-<div id="loading"><div class="spinner"></div><div style="font-family:'Courier New';letter-spacing:2px;text-transform:uppercase;font-size:13px;color:#b0b0ff;">Generating world...</div></div>
+<div id="loading"><div class="spinner"></div><div id="load-text" style="font-family:'Courier New';letter-spacing:2px;text-transform:uppercase;font-size:13px;color:#b0b0ff;">Loading Three.js...</div></div>
 <script>
-// ============================================================================
-// ERROR HANDLING — show errors on screen instead of stuck spinner
-// ============================================================================
-window.addEventListener('error', (e) => {
-  const el = document.getElementById('loading');
-  if (el) el.innerHTML = '<div style="color:#ff6b6b;font-family:Courier New;font-size:11px;padding:20px;text-align:center;">JS Error: ' + (e.message || 'Unknown') + '</div>';
-  console.error(e);
+window.addEventListener('error', function(e) {
+  var el = document.getElementById('loading');
+  var msg = (e && e.message) ? String(e.message) : 'Unknown error';
+  if (el) el.innerHTML = '<div id="err-box">JS ERROR: ' + msg + '</div>';
+  console.error('CONTOUR-WORLD ERROR:', e);
 });
-window.addEventListener('unhandledrejection', (e) => {
-  const el = document.getElementById('loading');
-  if (el) el.innerHTML = '<div style="color:#ff6b6b;font-family:Courier New;font-size:11px;padding:20px;text-align:center;">Promise Error: ' + String(e.reason) + '</div>';
-  console.error(e);
+window.addEventListener('unhandledrejection', function(e) {
+  var el = document.getElementById('loading');
+  var msg = (e && e.reason) ? String(e.reason) : 'Unknown promise rejection';
+  if (el) el.innerHTML = '<div id="err-box">PROMISE ERROR: ' + msg + '</div>';
+  console.error('CONTOUR-WORLD PROMISE:', e);
 });
-
-// ============================================================================
-// SIMPLEX NOISE (self-contained)
-// ============================================================================
-class SimplexNoise {
-  constructor(seed = 0) {
-    this.p = new Uint8Array(512);
-    this.perm = new Uint8Array(512);
-    this.grad3 = [
-      [1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],
-      [1,0,1],[-1,0,1],[1,0,-1],[-1,0,-1],
-      [0,1,1],[0,-1,1],[0,1,-1],[0,-1,-1]
-    ];
-    this.seed(seed);
-  }
-  seed(seed) {
-    let s = seed ? this.hashCode(seed) : 0;
-    const lcg = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
-    for (let i = 0; i < 256; i++) this.p[i] = Math.floor(lcg() * 256);
-    for (let i = 0; i < 512; i++) this.perm[i] = this.p[i & 255];
-  }
-  hashCode(str) {
-    let h = 0;
-    for (let i = 0; i < str.length; i++) h = ((h << 5) - h + str.charCodeAt(i)) | 0;
-    return h >>> 0;
-  }
-  dot(g, x, y) { return g[0]*x + g[1]*y; }
-  simplex2(xin, yin) {
-    const F2 = 0.3660254037844386, G2 = 0.2113248654051871;
-    let n0, n1, n2;
-    const s = (xin + yin) * F2;
-    const i = Math.floor(xin + s), j = Math.floor(yin + s);
-    const t = (i + j) * G2;
-    const X0 = i - t, Y0 = j - t;
-    const x0 = xin - X0, y0 = yin - Y0;
-    let i1, j1;
-    if (x0 > y0) { i1 = 1; j1 = 0; } else { i1 = 0; j1 = 1; }
-    const x1 = x0 - i1 + G2, y1 = y0 - j1 + G2;
-    const x2 = x0 - 1 + 2 * G2, y2 = y0 - 1 + 2 * G2;
-    const ii = i & 255, jj = j & 255;
-    const gi0 = this.perm[ii + this.perm[jj]] % 12;
-    const gi1 = this.perm[ii + i1 + this.perm[jj + j1]] % 12;
-    const gi2 = this.perm[ii + 1 + this.perm[jj + 1]] % 12;
-    let t0 = 0.5 - x0*x0 - y0*y0;
-    n0 = t0 < 0 ? 0 : (t0 *= t0, t0 * t0 * this.dot(this.grad3[gi0], x0, y0));
-    let t1 = 0.5 - x1*x1 - y1*y1;
-    n1 = t1 < 0 ? 0 : (t1 *= t1, t1 * t1 * this.dot(this.grad3[gi1], x1, y1));
-    let t2 = 0.5 - x2*x2 - y2*y2;
-    n2 = t2 < 0 ? 0 : (t2 *= t2, t2 * t2 * this.dot(this.grad3[gi2], x2, y2));
-    return 70 * (n0 + n1 + n2);
-  }
+if (typeof THREE === 'undefined') {
+  var el = document.getElementById('loading');
+  if (el) el.innerHTML = '<div id="err-box">ERROR: Three.js failed to load from CDN</div>';
+  console.error('Three.js not found');
+} else {
+  console.log('Three.js version:', THREE.REVISION);
 }
-
-// ============================================================================
-// CANVAS TEXTURES (procedural, no external assets)
-// ============================================================================
+function SimplexNoise(seed) {
+  this.p = new Uint8Array(512);
+  this.perm = new Uint8Array(512);
+  this.grad3 = [
+    [1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],
+    [1,0,1],[-1,0,1],[1,0,-1],[-1,0,-1],
+    [0,1,1],[0,-1,1],[0,1,-1],[0,-1,-1]
+  ];
+  this.seed(seed || 0);
+}
+SimplexNoise.prototype.seed = function(seed) {
+  var s = seed ? this.hashCode(seed) : 0;
+  var lcg = function() { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  for (var i = 0; i < 256; i++) this.p[i] = Math.floor(lcg() * 256);
+  for (var i = 0; i < 512; i++) this.perm[i] = this.p[i & 255];
+};
+SimplexNoise.prototype.hashCode = function(str) {
+  var h = 0;
+  for (var i = 0; i < str.length; i++) h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+  return h >>> 0;
+};
+SimplexNoise.prototype.dot = function(g, x, y) { return g[0]*x + g[1]*y; };
+SimplexNoise.prototype.noise2D = function(xin, yin) {
+  var F2 = 0.3660254037844386, G2 = 0.2113248654051871;
+  var n0, n1, n2;
+  var s = (xin + yin) * F2;
+  var i = Math.floor(xin + s), j = Math.floor(yin + s);
+  var t = (i + j) * G2;
+  var X0 = i - t, Y0 = j - t;
+  var x0 = xin - X0, y0 = yin - Y0;
+  var i1, j1;
+  if (x0 > y0) { i1 = 1; j1 = 0; } else { i1 = 0; j1 = 1; }
+  var x1 = x0 - i1 + G2, y1 = y0 - j1 + G2;
+  var x2 = x0 - 1 + 2 * G2, y2 = y0 - 1 + 2 * G2;
+  var ii = i & 255, jj = j & 255;
+  var gi0 = this.perm[ii + this.perm[jj]] % 12;
+  var gi1 = this.perm[ii + i1 + this.perm[jj + j1]] % 12;
+  var gi2 = this.perm[ii + 1 + this.perm[jj + 1]] % 12;
+  var t0 = 0.5 - x0*x0 - y0*y0;
+  n0 = t0 < 0 ? 0 : (t0 *= t0, t0 * t0 * this.dot(this.grad3[gi0], x0, y0));
+  var t1 = 0.5 - x1*x1 - y1*y1;
+  n1 = t1 < 0 ? 0 : (t1 *= t1, t1 * t1 * this.dot(this.grad3[gi1], x1, y1));
+  var t2 = 0.5 - x2*x2 - y2*y2;
+  n2 = t2 < 0 ? 0 : (t2 *= t2, t2 * t2 * this.dot(this.grad3[gi2], x2, y2));
+  return 70 * (n0 + n1 + n2);
+};
 function createCanvasTexture(w, h, drawFn) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const ctx = c.getContext('2d'); drawFn(ctx, w, h);
-  const t = new THREE.CanvasTexture(c); t.needsUpdate = true; return t;
+  var c = document.createElement('canvas'); c.width = w; c.height = h;
+  var ctx = c.getContext('2d'); drawFn(ctx, w, h);
+  var t = new THREE.CanvasTexture(c); t.needsUpdate = true; return t;
 }
-
-function createGradientTexture(w, h, colors) {
-  return createCanvasTexture(w, h, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, w, h);
-    colors.forEach((c, i) => g.addColorStop(i / (colors.length - 1), c));
-    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-  });
-}
-
-function createNoiseTexture(w, h, noise, scale, off = {x:0, y:0}) {
-  return createCanvasTexture(w, h, (ctx) => {
-    const img = ctx.createImageData(w, h);
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const n = noise.noise2D((x + off.x) * scale, (y + off.y) * scale);
-        const v = Math.floor(((n + 1) / 2) * 255);
-        const i = (y * w + x) * 4;
+function createNoiseTexture(w, h, noise, scale, off) {
+  off = off || {x:0, y:0};
+  return createCanvasTexture(w, h, function(ctx) {
+    var img = ctx.createImageData(w, h);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        var n = noise.noise2D((x + off.x) * scale, (y + off.y) * scale);
+        var v = Math.floor(((n + 1) / 2) * 255);
+        var i = (y * w + x) * 4;
         img.data[i] = v; img.data[i+1] = v; img.data[i+2] = v; img.data[i+3] = 255;
       }
     }
     ctx.putImageData(img, 0, 0);
   });
 }
-
-// ============================================================================
-// BIOMES
-// ============================================================================
-const BIOMES = {
-  meadow: { name: 'Alpine Meadow', color: '#8ec06c', altitude: [0, 0.3], contourColor: '#5a8a3e', lineSpacing: 1.0, structureDensity: 1.2, structureHeight: 0.6, grassColor: '#a8d06c', rockColor: '#8a8a7a' },
-  crystal: { name: 'Crystal Wastes', color: '#a8c8e8', altitude: [0.2, 0.5], contourColor: '#6a8ac0', lineSpacing: 0.7, structureDensity: 0.9, structureHeight: 1.2, grassColor: '#c8d8f0', rockColor: '#a0a8c8' },
-  ashveil: { name: 'Ashveil', color: '#6b5b5b', altitude: [0.4, 0.7], contourColor: '#4a3f3f', lineSpacing: 1.2, structureDensity: 0.6, structureHeight: 0.9, grassColor: '#7a6a6a', rockColor: '#5a5050' },
-  bloomveld: { name: 'Bloomveld', color: '#d48cc8', altitude: [0.6, 0.85], contourColor: '#a06aa0', lineSpacing: 0.9, structureDensity: 1.4, structureHeight: 0.7, grassColor: '#e0a8e0', rockColor: '#b08ab0' },
-  spirewood: { name: 'Spirewood', color: '#2d4a3e', altitude: [0.7, 1.0], contourColor: '#1a2a22', lineSpacing: 0.6, structureDensity: 1.6, structureHeight: 1.4, grassColor: '#4a6a5e', rockColor: '#3a4a42' },
-  glowpool: { name: 'Glow Pool', color: '#0066cc', altitude: [-0.3, 0.1], contourColor: '#004a8c', lineSpacing: 0.8, structureDensity: 0.3, structureHeight: 0.3, grassColor: '#40a0f0', rockColor: '#2060a0' }
+var BIOMES = {
+  meadow:  { name: 'Alpine Meadow',  color: '#8ec06c', altitude: [0, 0.3], contourColor: '#5a8a3e',  lineSpacing: 1.0, structureDensity: 1.2, structureHeight: 0.6, grassColor: '#a8d06c', rockColor: '#8a8a7a' },
+  crystal: { name: 'Crystal Wastes', color: '#a8c8e8', altitude: [0.2, 0.5], contourColor: '#6a8ac0',  lineSpacing: 0.7, structureDensity: 0.9, structureHeight: 1.2, grassColor: '#c8d8f0', rockColor: '#a0a8c8' },
+  ashveil: { name: 'Ashveil',        color: '#6b5b5b', altitude: [0.4, 0.7], contourColor: '#4a3f3f',  lineSpacing: 1.2, structureDensity: 0.6, structureHeight: 0.9, grassColor: '#7a6a6a', rockColor: '#5a5050' },
+  bloomveld: { name: 'Bloomveld',    color: '#d48cc8', altitude: [0.6, 0.85], contourColor: '#a06aa0', lineSpacing: 0.9, structureDensity: 1.4, structureHeight: 0.7, grassColor: '#e0a8e0', rockColor: '#b08ab0' },
+  spirewood: { name: 'Spirewood',    color: '#2d4a3e', altitude: [0.7, 1.0], contourColor: '#1a2a22', lineSpacing: 0.6, structureDensity: 1.6, structureHeight: 1.4, grassColor: '#4a6a5e', rockColor: '#3a4a42' },
+  glowpool: { name: 'Glow Pool',     color: '#0066cc', altitude: [-0.3, 0.1], contourColor: '#004a8c', lineSpacing: 0.8, structureDensity: 0.3, structureHeight: 0.3, grassColor: '#40a0f0', rockColor: '#2060a0' }
 };
-const BIOME_KEYS = Object.keys(BIOMES);
-let currentBiome = 'meadow';
-
-// ============================================================================
-// WORLD
-// ============================================================================
-class ContourWorld {
-  constructor() {
-    this.noise = null;
-    this.scene = null;
-    this.camera = null;
-    this.renderer = null;
-    this.group = null;
-    this.player = new THREE.Vector3(0, 0, 0);
-    this.tileSize = 5;
-    this.gridSize = 10;
-    this.waterLevel = -0.2;
-    this.moveSpeed = 0.25;
-  }
-  init(canvas) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setClearColor(0x0a0a12, 1);
-    this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0x0a0a12, 0.018);
-    const aspect = window.innerWidth / window.innerHeight;
-    const d = 26;
-    this.camera = new THREE.OrthographicCamera(-d * aspect, d * aspect, d, -d, 0.1, 300);
-    this.camera.position.set(26, 26, 26);
-    this.camera.lookAt(0, 0, 0);
-    const amb = new THREE.AmbientLight(0xffffff, 0.5);
-    this.scene.add(amb);
-    const dir = new THREE.DirectionalLight(0xffffff, 0.9);
-    dir.position.set(12, 25, 12);
-    dir.castShadow = true;
-    dir.shadow.mapSize.set(1024, 1024);
-    this.scene.add(dir);
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(400, 400),
-      new THREE.MeshStandardMaterial({ color: 0x080812, roughness: 1 })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    this.scene.add(ground);
-    const grid = new THREE.GridHelper(400, 80, 0x1a1a2e, 0x0a0a12);
-    grid.position.y = 0.01;
-    this.scene.add(grid);
-    this.group = new THREE.Group();
-    this.scene.add(this.group);
-    window.addEventListener('resize', () => this.onResize());
-  }
-  onResize() {
-    const w = window.innerWidth, h = window.innerHeight;
-    this.renderer.setSize(w, h);
-    const aspect = w / h;
-    const d = 26;
-    this.camera.left = -d * aspect;
-    this.camera.right = d * aspect;
-    this.camera.top = d;
-    this.camera.bottom = -d;
-    this.camera.updateProjectionMatrix();
-  }
-  setSeed(seed) { this.noise = new SimplexNoise(seed); }
-  generate() {
-    while (this.group.children.length > 0) {
-      const obj = this.group.children[0];
-      if (obj.geometry) obj.geometry.dispose();
-      if (obj.material) {
-        if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
-        else obj.material.dispose();
-      }
-      this.group.remove(obj);
-    }
-    const biome = BIOMES[currentBiome];
-    const scale = parseFloat(document.getElementById('scaleInput').value);
-    const elev = parseFloat(document.getElementById('elevationInput').value);
-    const interval = parseFloat(document.getElementById('intervalInput').value);
-    const density = parseFloat(document.getElementById('densityInput').value);
-    const height = parseFloat(document.getElementById('heightInput').value);
-    const tilt = parseFloat(document.getElementById('tiltInput').value);
-    const half = this.gridSize / 2;
-    for (let gx = -half; gx < half; gx++) {
-      for (let gz = -half; gz < half; gz++) {
-        this.generateTile(gx, gz, biome, scale, elev, interval);
-      }
-    }
-    for (let i = 0; i < 50 * density; i++) {
-      const x = (Math.random() - 0.5) * this.gridSize * this.tileSize;
-      const z = (Math.random() - 0.5) * this.gridSize * this.tileSize;
-      const h = this.getHeightAt(x, z, biome, scale, elev);
-      if (h > this.waterLevel + 0.05) {
-        this.generateStructure(x, z, h, biome, height);
-      }
-    }
-    const rad = (tilt * Math.PI) / 180;
-    const dist = 32;
-    this.camera.position.set(
-      this.player.x + Math.sin(rad) * dist,
-      this.player.y + Math.cos(rad) * dist * 0.9,
-      this.player.z + Math.cos(rad) * dist * 0.4
-    );
-    this.camera.lookAt(this.player.x, 0, this.player.z);
-    this.updatePlayerDot();
-  }
-  updatePlayerDot() {
-    const el = document.getElementById('player-dot');
-    const vector = this.player.clone().project(this.camera);
-    const width = window.innerWidth / 2;
-    const height = window.innerHeight / 2;
-    const x = (vector.x * width) + width;
-    const y = -(vector.y * height) + height;
-    el.style.left = `${x}px`;
-    el.style.top = `${y}px`;
-    el.style.display = vector.z < 1 ? 'block' : 'none';
-    const coords = document.getElementById('coords');
-    coords.textContent = `X: ${Math.round(this.player.x)},  Z: ${Math.round(this.player.z)}`;
-  }
-  getHeightAt(x, z, biome, scale, elev) {
-    const n1 = this.noise.noise2D(x * scale * 0.5, z * scale * 0.5);
-    const n2 = this.noise.noise2D(x * scale * 2, z * scale * 2) * 0.5;
-    const n3 = this.noise.noise2D(x * scale * 4, z * scale * 4) * 0.25;
-    let h = (n1 + n2 + n3) / 1.75;
-    h = (h + 1) / 2;
-    return h * elev;
-  }
-  generateTile(gx, gz, biome, scale, elev, interval) {
-    const cx = gx * this.tileSize;
-    const cz = gz * this.tileSize;
-    const tileGroup = new THREE.Group();
-    const baseH = this.getHeightAt(cx, cz, biome, scale, elev);
-    let bioKey = currentBiome;
-    for (const key of BIOME_KEYS) {
-      const b = BIOMES[key];
-      if (baseH >= b.altitude[0] && baseH < b.altitude[1]) { bioKey = key; break; }
-    }
-    const bio = BIOMES[bioKey];
-    const levels = Math.floor((baseH + 0.5) / interval);
-    for (let l = 0; l <= levels; l++) {
-      const levelH = l * interval;
-      if (levelH > baseH + interval) break;
-      const segments = 32;
-      const radius = this.tileSize * 0.45 * (1 - l * 0.15);
-      if (radius < 0.3) break;
-      const points = [];
-      for (let s = 0; s <= segments; s++) {
-        const angle = (s / segments) * Math.PI * 2;
-        const n = this.noise.noise2D(cx + Math.cos(angle) * radius, cz + Math.sin(angle) * radius) * 0.15;
-        const r = radius + n;
-        points.push(new THREE.Vector3(cx + Math.cos(angle) * r, levelH, cz + Math.sin(angle) * r));
-      }
-      const curve = new THREE.CatmullRomCurve3(points);
-      const tubeGeo = new THREE.TubeGeometry(curve, segments * 2, 0.04, 8, false);
-      const tubeMat = new THREE.MeshStandardMaterial({ color: bio.contourColor, roughness: 0.8, metalness: 0.1 });
-      const tube = new THREE.Mesh(tubeGeo, tubeMat);
-      tube.castShadow = true; tube.receiveShadow = true;
-      tileGroup.add(tube);
-      const capShape = new THREE.Shape();
-      for (let s = 0; s <= segments; s++) {
-        const angle = (s / segments) * Math.PI * 2;
-        const n = this.noise.noise2D(cx + Math.cos(angle) * radius, cz + Math.sin(angle) * radius) * 0.15;
-        const r = radius + n;
-        if (s === 0) capShape.moveTo(cx + Math.cos(angle) * r, cz + Math.sin(angle) * r);
-        else capShape.lineTo(cx + Math.cos(angle) * r, cz + Math.sin(angle) * r);
-      }
-      capShape.autoClose = true;
-      const capExt = new THREE.ExtrudeGeometry(capShape, { depth: 0.02, bevelEnabled: false });
-      capExt.translate(cx, levelH, cz);
-      const capMat = new THREE.MeshStandardMaterial({ color: bio.color, roughness: 0.9 });
-      const cap = new THREE.Mesh(capExt, capMat);
-      cap.receiveShadow = true;
-      tileGroup.add(cap);
-    }
-    const base = new THREE.Mesh(
-      new THREE.PlaneGeometry(this.tileSize * 0.9, this.tileSize * 0.9),
-      new THREE.MeshStandardMaterial({ color: 0x12121a, roughness: 1 })
-    );
-    base.rotation.x = -Math.PI / 2;
-    base.position.set(cx, 0.005, cz);
-    base.receiveShadow = true;
-    tileGroup.add(base);
-    this.group.add(tileGroup);
-  }
-  generateStructure(x, z, baseH, biome, heightMult) {
-    const type = Math.random();
-    const group = new THREE.Group();
-    if (type < 0.4) {
-      const trunkH = 0.6 + Math.random() * 0.8 * heightMult;
-      const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.08, 0.1, trunkH, 6),
-        new THREE.MeshStandardMaterial({ color: biome.rockColor, roughness: 0.9 })
-      );
-      trunk.position.set(x, baseH + trunkH/2, z);
-      trunk.castShadow = true; trunk.receiveShadow = true;
-      group.add(trunk);
-      const layers = 3 + Math.floor(Math.random() * 3);
-      for (let l = 0; l < layers; l++) {
-        const r = 0.4 + l * 0.15;
-        const lh = baseH + trunkH + l * 0.12;
-        const leaf = new THREE.Mesh(
-          new THREE.CircleGeometry(r, 6),
-          new THREE.MeshStandardMaterial({ color: biome.grassColor, roughness: 0.95 })
-        );
-        leaf.rotation.x = -Math.PI / 2;
-        leaf.position.set(x, lh + 0.01, z);
-        leaf.castShadow = true;
-        group.add(leaf);
-      }
-    } else if (type < 0.7) {
-      const sides = 5 + Math.floor(Math.random() * 4);
-      const r = 0.2 + Math.random() * 0.4;
-      const h = 0.1 + Math.random() * 0.5 * heightMult;
-      const shape = new THREE.Shape();
-      for (let s = 0; s <= sides; s++) {
-        const a = (s / sides) * Math.PI * 2;
-        if (s === 0) shape.moveTo(r * Math.cos(a), r * Math.sin(a));
-        else shape.lineTo(r * Math.cos(a), r * Math.sin(a));
-      }
-      shape.autoClose = true;
-      const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
-      const rock = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: biome.rockColor, roughness: 0.9 }));
-      rock.position.set(x, baseH + h/2, z);
-      rock.rotation.y = Math.random() * Math.PI;
-      rock.castShadow = true; rock.receiveShadow = true;
-      group.add(rock);
-    } else {
-      const w = 0.3 + Math.random() * 0.5;
-      const d = 0.3 + Math.random() * 0.5;
-      const h = 0.4 + Math.random() * 1.0 * heightMult;
-      const bld = new THREE.Mesh(
-        new THREE.BoxGeometry(w, h, d),
-        new THREE.MeshStandardMaterial({ color: 0xe0e0e0, roughness: 0.9 })
-      );
-      bld.position.set(x, baseH + h/2, z);
-      bld.castShadow = true; bld.receiveShadow = true;
-      group.add(bld);
-      const roof = new THREE.Mesh(
-        new THREE.BoxGeometry(w * 1.15, 0.05, d * 1.15),
-        new THREE.MeshStandardMaterial({ color: biome.contourColor, roughness: 0.9 })
-      );
-      roof.position.set(x, baseH + h + 0.025, z);
-      roof.castShadow = true;
-      group.add(roof);
-    }
-    this.group.add(group);
-  }
-  movePlayer(dx, dz) {
-    this.player.x += dx;
-    this.player.z += dz;
-    const half = (this.gridSize * this.tileSize) / 2 - 2;
-    this.player.x = Math.max(-half, Math.min(half, this.player.x));
-    this.player.z = Math.max(-half, Math.min(half, this.player.z));
-    const biome = BIOMES[currentBiome];
-    const scale = parseFloat(document.getElementById('scaleInput').value);
-    const elev = parseFloat(document.getElementById('elevationInput').value);
-    const h = this.getHeightAt(this.player.x, this.player.z, biome, scale, elev);
-    this.player.y = h + 0.1;
-    this.updateCamera();
-    this.updatePlayerDot();
-  }
-  moveToPoint(x, z) {
-    this.player.x = x;
-    this.player.z = z;
-    const biome = BIOMES[currentBiome];
-    const scale = parseFloat(document.getElementById('scaleInput').value);
-    const elev = parseFloat(document.getElementById('elevationInput').value);
-    const h = this.getHeightAt(this.player.x, this.player.z, biome, scale, elev);
-    this.player.y = h + 0.1;
-    this.updateCamera();
-    this.updatePlayerDot();
-  }
-  updateCamera() {
-    const tilt = parseFloat(document.getElementById('tiltInput').value);
-    const rad = (tilt * Math.PI) / 180;
-    const dist = 32;
-    this.camera.position.set(
-      this.player.x + Math.sin(rad) * dist,
-      this.player.y + Math.cos(rad) * dist * 0.9,
-      this.player.z + Math.cos(rad) * dist * 0.4
-    );
-    this.camera.lookAt(this.player.x, this.player.y, this.player.z);
-  }
-  render() {
-    this.renderer.render(this.scene, this.camera);
-  }
+var BIOME_KEYS = Object.keys(BIOMES);
+var currentBiome = 'meadow';
+function ContourWorld() {
+  this.noise = null;
+  this.scene = null;
+  this.camera = null;
+  this.renderer = null;
+  this.group = null;
+  this.player = new THREE.Vector3(0, 0, 0);
+  this.tileSize = 5;
+  this.gridSize = 10;
+  this.waterLevel = -0.2;
+  this.moveSpeed = 0.25;
 }
-// ============================================================================
-// CAMERA CONTROLS
-// ============================================================================
-class CameraController {
-  constructor(camera, domElement) {
-    this.camera = camera;
-    this.dom = domElement;
-    this.target = new THREE.Vector3(0, 0, 0);
-    this.distance = 32;
-    this.azimuth = Math.PI / 4;
-    this.polar = Math.PI / 3;
-    this.dragStart = new THREE.Vector2();
-    this.isDragging = false;
-    this.dragButton = null;
-    this.bind();
-  }
-  bind() {
-    this.dom.addEventListener('mousedown', (e) => this.onDown(e));
-    this.dom.addEventListener('mousemove', (e) => this.onMove(e));
-    this.dom.addEventListener('mouseup', () => this.onUp());
-    this.dom.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
-  }
-  onDown(e) {
-    this.isDragging = true;
-    this.dragButton = e.button;
-    this.dragStart.set(e.clientX, e.clientY);
-  }
-  onMove(e) {
-    if (!this.isDragging) return;
-    const dx = e.clientX - this.dragStart.x;
-    const dy = e.clientY - this.dragStart.y;
-    this.dragStart.set(e.clientX, e.clientY);
-    if (this.dragButton === 0) {
-      this.azimuth += dx * 0.005;
-      this.polar += dy * 0.005;
-      this.polar = Math.max(0.1, Math.min(Math.PI - 0.1, this.polar));
-    } else if (this.dragButton === 2) {
-      const ms = this.distance * 0.002;
-      const right = new THREE.Vector3();
-      this.camera.getWorldDirection(right);
-      right.crossVectors(right, this.camera.up).normalize();
-      const up = this.camera.up.clone().normalize();
-      this.target.addScaledVector(right, -dx * ms);
-      this.target.addScaledVector(up, dy * ms);
+ContourWorld.prototype.init = function(canvas) {
+  this.renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+  this.renderer.setSize(window.innerWidth, window.innerHeight);
+  this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  this.renderer.setClearColor(0x0a0a12, 1);
+  this.scene = new THREE.Scene();
+  this.scene.fog = new THREE.FogExp2(0x0a0a12, 0.018);
+  var aspect = window.innerWidth / window.innerHeight;
+  var d = 26;
+  this.camera = new THREE.OrthographicCamera(-d * aspect, d * aspect, d, -d, 0.1, 300);
+  this.camera.position.set(26, 26, 26);
+  this.camera.lookAt(0, 0, 0);
+  var amb = new THREE.AmbientLight(0xffffff, 0.5);
+  this.scene.add(amb);
+  var dir = new THREE.DirectionalLight(0xffffff, 0.9);
+  dir.position.set(12, 25, 12);
+  dir.castShadow = true;
+  dir.shadow.mapSize.set(1024, 1024);
+  this.scene.add(dir);
+  var ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(400, 400),
+    new THREE.MeshStandardMaterial({ color: 0x080812, roughness: 1 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  this.scene.add(ground);
+  var grid = new THREE.GridHelper(400, 80, 0x1a1a2e, 0x0a0a12);
+  grid.position.y = 0.01;
+  this.scene.add(grid);
+  this.group = new THREE.Group();
+  this.scene.add(this.group);
+  var self = this;
+  window.addEventListener('resize', function() { self.onResize(); });
+};
+ContourWorld.prototype.onResize = function() {
+  var w = window.innerWidth, h = window.innerHeight;
+  this.renderer.setSize(w, h);
+  var aspect = w / h;
+  var d = 26;
+  this.camera.left = -d * aspect;
+  this.camera.right = d * aspect;
+  this.camera.top = d;
+  this.camera.bottom = -d;
+  this.camera.updateProjectionMatrix();
+};
+ContourWorld.prototype.setSeed = function(seed) {
+  this.noise = new SimplexNoise(seed);
+};
+ContourWorld.prototype.generate = function() {
+  while (this.group.children.length > 0) {
+    var obj = this.group.children[0];
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      if (Array.isArray(obj.material)) obj.material.forEach(function(m) { m.dispose(); });
+      else obj.material.dispose();
     }
-    this.update();
+    this.group.remove(obj);
   }
-  onUp() { this.isDragging = false; }
-  onWheel(e) {
-    e.preventDefault();
-    this.distance *= 1 - e.deltaY * 0.001;
-    this.distance = Math.max(10, Math.min(70, this.distance));
-    this.update();
+  var biome = BIOMES[currentBiome];
+  var scale = parseFloat(document.getElementById('scaleInput').value);
+  var elev = parseFloat(document.getElementById('elevationInput').value);
+  var interval = parseFloat(document.getElementById('intervalInput').value);
+  var density = parseFloat(document.getElementById('densityInput').value);
+  var height = parseFloat(document.getElementById('heightInput').value);
+  var tilt = parseFloat(document.getElementById('tiltInput').value);
+  var half = this.gridSize / 2;
+  for (var gx = -half; gx < half; gx++) {
+    for (var gz = -half; gz < half; gz++) {
+      this.generateTile(gx, gz, biome, scale, elev, interval);
+    }
   }
-  update() {
-    this.camera.position.x = this.target.x + this.distance * Math.sin(this.polar) * Math.sin(this.azimuth);
-    this.camera.position.y = this.target.y + this.distance * Math.cos(this.polar);
-    this.camera.position.z = this.target.z + this.distance * Math.sin(this.polar) * Math.cos(this.azimuth);
-    this.camera.lookAt(this.target);
+  for (var i = 0; i < 50 * density; i++) {
+    var x = (Math.random() - 0.5) * this.gridSize * this.tileSize;
+    var z = (Math.random() - 0.5) * this.gridSize * this.tileSize;
+    var h = this.getHeightAt(x, z, biome, scale, elev);
+    if (h > this.waterLevel + 0.05) {
+      this.generateStructure(x, z, h, biome, height);
+    }
   }
-  setTarget(x, y, z) {
-    this.target.set(x, y, z);
-    this.update();
+  var rad = (tilt * Math.PI) / 180;
+  var dist = 32;
+  this.camera.position.set(
+    this.player.x + Math.sin(rad) * dist,
+    this.player.y + Math.cos(rad) * dist * 0.9,
+    this.player.z + Math.cos(rad) * dist * 0.4
+  );
+  this.camera.lookAt(this.player.x, 0, this.player.z);
+  this.updatePlayerDot();
+};
+ContourWorld.prototype.updatePlayerDot = function() {
+  var el = document.getElementById('player-dot');
+  var vector = this.player.clone().project(this.camera);
+  var width = window.innerWidth / 2;
+  var height = window.innerHeight / 2;
+  var x = (vector.x * width) + width;
+  var y = -(vector.y * height) + height;
+  el.style.left = x + 'px';
+  el.style.top = y + 'px';
+  el.style.display = vector.z < 1 ? 'block' : 'none';
+  var coords = document.getElementById('coords');
+  coords.textContent = 'X: ' + Math.round(this.player.x) + ',  Z: ' + Math.round(this.player.z);
+};
+ContourWorld.prototype.getHeightAt = function(x, z, biome, scale, elev) {
+  var n1 = this.noise.noise2D(x * scale * 0.5, z * scale * 0.5);
+  var n2 = this.noise.noise2D(x * scale * 2, z * scale * 2) * 0.5;
+  var n3 = this.noise.noise2D(x * scale * 4, z * scale * 4) * 0.25;
+  var h = (n1 + n2 + n3) / 1.75;
+  h = (h + 1) / 2;
+  return h * elev;
+};
+ContourWorld.prototype.generateTile = function(gx, gz, biome, scale, elev, interval) {
+  var cx = gx * this.tileSize;
+  var cz = gz * this.tileSize;
+  var tileGroup = new THREE.Group();
+  var baseH = this.getHeightAt(cx, cz, biome, scale, elev);
+  var bioKey = currentBiome;
+  for (var ki = 0; ki < BIOME_KEYS.length; ki++) {
+    var key = BIOME_KEYS[ki];
+    var b = BIOMES[key];
+    if (baseH >= b.altitude[0] && baseH < b.altitude[1]) { bioKey = key; break; }
   }
+  var bio = BIOMES[bioKey];
+  var levels = Math.floor((baseH + 0.5) / interval);
+  for (var l = 0; l <= levels; l++) {
+    var levelH = l * interval;
+    if (levelH > baseH + interval) break;
+    var segments = 32;
+    var radius = this.tileSize * 0.45 * (1 - l * 0.15);
+    if (radius < 0.3) break;
+    var points = [];
+    for (var s = 0; s <= segments; s++) {
+      var angle = (s / segments) * Math.PI * 2;
+      var n = this.noise.noise2D(cx + Math.cos(angle) * radius, cz + Math.sin(angle) * radius) * 0.15;
+      var r = radius + n;
+      points.push(new THREE.Vector3(cx + Math.cos(angle) * r, levelH, cz + Math.sin(angle) * r));
+    }
+    var curve = new THREE.CatmullRomCurve3(points);
+    var tubeGeo = new THREE.TubeGeometry(curve, segments * 2, 0.04, 8, false);
+    var tubeMat = new THREE.MeshStandardMaterial({ color: bio.contourColor, roughness: 0.8, metalness: 0.1 });
+    var tube = new THREE.Mesh(tubeGeo, tubeMat);
+    tube.castShadow = true; tube.receiveShadow = true;
+    tileGroup.add(tube);
+    var capShape = new THREE.Shape();
+    for (var s = 0; s <= segments; s++) {
+      var angle = (s / segments) * Math.PI * 2;
+      var n = this.noise.noise2D(cx + Math.cos(angle) * radius, cz + Math.sin(angle) * radius) * 0.15;
+      var r = radius + n;
+      if (s === 0) capShape.moveTo(cx + Math.cos(angle) * r, cz + Math.sin(angle) * r);
+      else capShape.lineTo(cx + Math.cos(angle) * r, cz + Math.sin(angle) * r);
+    }
+    capShape.autoClose = true;
+    var capExt = new THREE.ExtrudeGeometry(capShape, { depth: 0.02, bevelEnabled: false });
+    capExt.translate(cx, levelH, cz);
+    var capMat = new THREE.MeshStandardMaterial({ color: bio.color, roughness: 0.9 });
+    var cap = new THREE.Mesh(capExt, capMat);
+    cap.receiveShadow = true;
+    tileGroup.add(cap);
+  }
+  var base = new THREE.Mesh(
+    new THREE.PlaneGeometry(this.tileSize * 0.9, this.tileSize * 0.9),
+    new THREE.MeshStandardMaterial({ color: 0x12121a, roughness: 1 })
+  );
+  base.rotation.x = -Math.PI / 2;
+  base.position.set(cx, 0.005, cz);
+  base.receiveShadow = true;
+  tileGroup.add(base);
+  this.group.add(tileGroup);
+};
+ContourWorld.prototype.generateStructure = function(x, z, baseH, biome, heightMult) {
+  var type = Math.random();
+  var group = new THREE.Group();
+  if (type < 0.4) {
+    var trunkH = 0.6 + Math.random() * 0.8 * heightMult;
+    var trunk = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.1, trunkH, 6),
+      new THREE.MeshStandardMaterial({ color: biome.rockColor, roughness: 0.9 })
+    );
+    trunk.position.set(x, baseH + trunkH/2, z);
+    trunk.castShadow = true; trunk.receiveShadow = true;
+    group.add(trunk);
+    var layers = 3 + Math.floor(Math.random() * 3);
+    for (var l = 0; l < layers; l++) {
+      var r = 0.4 + l * 0.15;
+      var lh = baseH + trunkH + l * 0.12;
+      var leaf = new THREE.Mesh(
+        new THREE.CircleGeometry(r, 6),
+        new THREE.MeshStandardMaterial({ color: biome.grassColor, roughness: 0.95 })
+      );
+      leaf.rotation.x = -Math.PI / 2;
+      leaf.position.set(x, lh + 0.01, z);
+      leaf.castShadow = true;
+      group.add(leaf);
+    }
+  } else if (type < 0.7) {
+    var sides = 5 + Math.floor(Math.random() * 4);
+    var r = 0.2 + Math.random() * 0.4;
+    var h = 0.1 + Math.random() * 0.5 * heightMult;
+    var shape = new THREE.Shape();
+    for (var s = 0; s <= sides; s++) {
+      var a = (s / sides) * Math.PI * 2;
+      if (s === 0) shape.moveTo(r * Math.cos(a), r * Math.sin(a));
+      else shape.lineTo(r * Math.cos(a), r * Math.sin(a));
+    }
+    shape.autoClose = true;
+    var geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
+    var rock = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: biome.rockColor, roughness: 0.9 }));
+    rock.position.set(x, baseH + h/2, z);
+    rock.rotation.y = Math.random() * Math.PI;
+    rock.castShadow = true; rock.receiveShadow = true;
+    group.add(rock);
+  } else {
+    var w = 0.3 + Math.random() * 0.5;
+    var d = 0.3 + Math.random() * 0.5;
+    var h = 0.4 + Math.random() * 1.0 * heightMult;
+    var bld = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshStandardMaterial({ color: 0xe0e0e0, roughness: 0.9 })
+    );
+    bld.position.set(x, baseH + h/2, z);
+    bld.castShadow = true; bld.receiveShadow = true;
+    group.add(bld);
+    var roof = new THREE.Mesh(
+      new THREE.BoxGeometry(w * 1.15, 0.05, d * 1.15),
+      new THREE.MeshStandardMaterial({ color: biome.contourColor, roughness: 0.9 })
+    );
+    roof.position.set(x, baseH + h + 0.025, z);
+    roof.castShadow = true;
+    group.add(roof);
+  }
+  this.group.add(group);
+};
+ContourWorld.prototype.movePlayer = function(dx, dz) {
+  this.player.x += dx;
+  this.player.z += dz;
+  var half = (this.gridSize * this.tileSize) / 2 - 2;
+  this.player.x = Math.max(-half, Math.min(half, this.player.x));
+  this.player.z = Math.max(-half, Math.min(half, this.player.z));
+  var biome = BIOMES[currentBiome];
+  var scale = parseFloat(document.getElementById('scaleInput').value);
+  var elev = parseFloat(document.getElementById('elevationInput').value);
+  var h = this.getHeightAt(this.player.x, this.player.z, biome, scale, elev);
+  this.player.y = h + 0.1;
+  this.updateCamera();
+  this.updatePlayerDot();
+};
+ContourWorld.prototype.moveToPoint = function(x, z) {
+  this.player.x = x;
+  this.player.z = z;
+  var biome = BIOMES[currentBiome];
+  var scale = parseFloat(document.getElementById('scaleInput').value);
+  var elev = parseFloat(document.getElementById('elevationInput').value);
+  var h = this.getHeightAt(this.player.x, this.player.z, biome, scale, elev);
+  this.player.y = h + 0.1;
+  this.updateCamera();
+  this.updatePlayerDot();
+};
+ContourWorld.prototype.updateCamera = function() {
+  var tilt = parseFloat(document.getElementById('tiltInput').value);
+  var rad = (tilt * Math.PI) / 180;
+  var dist = 32;
+  this.camera.position.set(
+    this.player.x + Math.sin(rad) * dist,
+    this.player.y + Math.cos(rad) * dist * 0.9,
+    this.player.z + Math.cos(rad) * dist * 0.4
+  );
+  this.camera.lookAt(this.player.x, this.player.y, this.player.z);
+};
+ContourWorld.prototype.render = function() {
+  this.renderer.render(this.scene, this.camera);
+};
+function CameraController(camera, domElement) {
+  this.camera = camera;
+  this.dom = domElement;
+  this.target = new THREE.Vector3(0, 0, 0);
+  this.distance = 32;
+  this.azimuth = Math.PI / 4;
+  this.polar = Math.PI / 3;
+  this.dragStart = new THREE.Vector2();
+  this.isDragging = false;
+  this.dragButton = null;
+  this.bind();
 }
-// ============================================================================
-// MAIN
-// ============================================================================
-const canvas = document.getElementById('canvas');
-const world = new ContourWorld();
+CameraController.prototype.bind = function() {
+  var self = this;
+  this.dom.addEventListener('mousedown', function(e) { self.onDown(e); });
+  this.dom.addEventListener('mousemove', function(e) { self.onMove(e); });
+  this.dom.addEventListener('mouseup', function() { self.onUp(); });
+  this.dom.addEventListener('wheel', function(e) { self.onWheel(e); }, { passive: false });
+};
+CameraController.prototype.onDown = function(e) {
+  this.isDragging = true;
+  this.dragButton = e.button;
+  this.dragStart.set(e.clientX, e.clientY);
+};
+CameraController.prototype.onMove = function(e) {
+  if (!this.isDragging) return;
+  var dx = e.clientX - this.dragStart.x;
+  var dy = e.clientY - this.dragStart.y;
+  this.dragStart.set(e.clientX, e.clientY);
+  if (this.dragButton === 0) {
+    this.azimuth += dx * 0.005;
+    this.polar += dy * 0.005;
+    this.polar = Math.max(0.1, Math.min(Math.PI - 0.1, this.polar));
+  } else if (this.dragButton === 2) {
+    var ms = this.distance * 0.002;
+    var right = new THREE.Vector3();
+    this.camera.getWorldDirection(right);
+    right.crossVectors(right, this.camera.up).normalize();
+    var up = this.camera.up.clone().normalize();
+    this.target.addScaledVector(right, -dx * ms);
+    this.target.addScaledVector(up, dy * ms);
+  }
+  this.update();
+};
+CameraController.prototype.onUp = function() { this.isDragging = false; };
+CameraController.prototype.onWheel = function(e) {
+  e.preventDefault();
+  this.distance *= 1 - e.deltaY * 0.001;
+  this.distance = Math.max(10, Math.min(70, this.distance));
+  this.update();
+};
+CameraController.prototype.update = function() {
+  this.camera.position.x = this.target.x + this.distance * Math.sin(this.polar) * Math.sin(this.azimuth);
+  this.camera.position.y = this.target.y + this.distance * Math.cos(this.polar);
+  this.camera.position.z = this.target.z + this.distance * Math.sin(this.polar) * Math.cos(this.azimuth);
+  this.camera.lookAt(this.target);
+};
+CameraController.prototype.setTarget = function(x, y, z) {
+  this.target.set(x, y, z);
+  this.update();
+};
+var canvas = document.getElementById('canvas');
+var world = new ContourWorld();
 world.init(canvas);
-const camCtrl = new CameraController(world.camera, canvas);
+var camCtrl = new CameraController(world.camera, canvas);
 world.onResize();
-const biomeContainer = document.getElementById('biomeChips');
+var biomeContainer = document.getElementById('biomeChips');
 function renderBiomeChips() {
   biomeContainer.innerHTML = '';
-  for (const key of BIOME_KEYS) {
-    const chip = document.createElement('div');
+  for (var bi = 0; bi < BIOME_KEYS.length; bi++) {
+    var key = BIOME_KEYS[bi];
+    var chip = document.createElement('div');
     chip.className = 'biome-chip' + (key === currentBiome ? ' active' : '');
     chip.textContent = BIOMES[key].name;
-    chip.onclick = () => { currentBiome = key; renderBiomeChips(); world.generate(); };
+    (function(k) {
+      chip.onclick = function() { currentBiome = k; renderBiomeChips(); world.generate(); };
+    })(key);
     biomeContainer.appendChild(chip);
   }
 }
 renderBiomeChips();
-document.getElementById('regenerateBtn').addEventListener('click', () => {
+document.getElementById('regenerateBtn').addEventListener('click', function() {
   world.setSeed(document.getElementById('seedInput').value || 'random');
   world.generate();
 });
-let paramTimer = null;
+var paramTimer = null;
 function setupParam(id) {
-  document.getElementById(id).addEventListener('input', () => {
+  document.getElementById(id).addEventListener('input', function() {
     if (paramTimer) clearTimeout(paramTimer);
-    paramTimer = setTimeout(() => {
+    paramTimer = setTimeout(function() {
       world.setSeed(document.getElementById('seedInput').value || 'random');
       world.generate();
     }, 250);
@@ -578,39 +557,39 @@ setupParam('elevationInput');
 setupParam('intervalInput');
 setupParam('densityInput');
 setupParam('heightInput');
-document.getElementById('tiltInput').addEventListener('input', (e) => {
+document.getElementById('tiltInput').addEventListener('input', function(e) {
   world.updateCamera();
 });
-document.getElementById('uiToggle').addEventListener('click', () => {
+document.getElementById('uiToggle').addEventListener('click', function() {
   document.getElementById('ui').classList.toggle('collapsed');
 });
-const keys = { w: false, a: false, s: false, d: false };
-window.addEventListener('keydown', (e) => {
-  const k = e.key.toLowerCase();
+var keys = { w: false, a: false, s: false, d: false };
+window.addEventListener('keydown', function(e) {
+  var k = e.key.toLowerCase();
   if (k in keys) { keys[k] = true; e.preventDefault(); }
   if (e.code === 'Space') { world.moveToPoint(0, 0); }
 });
-window.addEventListener('keyup', (e) => {
-  const k = e.key.toLowerCase();
+window.addEventListener('keyup', function(e) {
+  var k = e.key.toLowerCase();
   if (k in keys) keys[k] = false;
 });
-const raycaster = new THREE.Raycaster();
-canvas.addEventListener('click', (e) => {
-  const rect = canvas.getBoundingClientRect();
-  const x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-  const y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+var raycaster = new THREE.Raycaster();
+canvas.addEventListener('click', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  var y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(x, y, world.camera);
-  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  const target = new THREE.Vector3();
+  var plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  var target = new THREE.Vector3();
   raycaster.ray.intersectPlane(plane, target);
   if (target) world.moveToPoint(target.x, target.z);
 });
-let lastTime = performance.now();
+var lastTime = performance.now();
 function moveLoop() {
-  const now = performance.now();
-  const dt = (now - lastTime) / 1000;
+  var now = performance.now();
+  var dt = (now - lastTime) / 1000;
   lastTime = now;
-  const move = world.moveSpeed * dt;
+  var move = world.moveSpeed * dt;
   if (keys.w) world.movePlayer(0, -move);
   if (keys.s) world.movePlayer(0, move);
   if (keys.a) world.movePlayer(-move, 0);
